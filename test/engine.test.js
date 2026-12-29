@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SHIPS, OIL, HARM_DAYS } from '../site/js/data.js';
 import * as E from '../site/js/engine.js';
+import { describe, spoken } from '../site/js/record.js';
 const day = (m, d) => (Date.UTC(2026, m - 1, d) - Date.UTC(2026, 1, 20)) / 864e5;
 
 test('기록은 293일이고 기획서의 수치와 같다', () => {
@@ -44,4 +45,9 @@ test('손짓: 12% 넘게 올리면 한 척, 내리거나 느리면 없음, 0.8�
   assert.equal(run(E.swipeDetector(), [0, 1, 2, 3].map(i => [0.5, 0.3 + i * 0.06, i * 0.05])), 0);
   assert.equal(run(E.swipeDetector(), [0, 1, 2, 3, 4].map(i => [0.5, 0.8 - i * 0.05, i * 0.3])), 0);
   assert.equal(run(E.swipeDetector(), [[0.5, 0.9, 0], [0.5, 0.3, 0.02]]), 0);
+});
+test('기록 보기는 작품과 같은 기준으로 하루를 읽는다', () => {
+  const truce = describe(day(4, 8));
+  assert.deepEqual(truce, { date: '2026. 4. 8', ships: 3, oil: '122.11', open: false, harm: false, event: '휴전 발표' });
+  assert.equal(spoken(describe(day(2, 28))), '2026. 2. 28, 배 57척, 열린 날, 민간인 피해가 보고된 날, 미국과 이스라엘의 이란 공습');
 });
