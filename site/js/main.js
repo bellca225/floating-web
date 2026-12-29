@@ -1,11 +1,12 @@
 // 시계 하나로 화면과 소리를 함께 움직인다.
 import * as THREE from 'three';
 import { NEWS_DAYS, CLOSE_DAYS, GATE_DAYS, SHIPS } from './data.js';
-import { T, dayAt, dateText, phaseAt, oilLevel, isOpen, HARM, HARMONICS, chordLevels, swipeDetector, smooth, clamp, lerp } from './engine.js';
+import { T, dayAt, timeOfDay, dateText, phaseAt, oilLevel, HARM, HARMONICS, chordLevels, swipeDetector, smooth, clamp, lerp } from './engine.js';
 import { createSea } from './sea.js';
 import { createBoats, createLanterns } from './boats.js';
 import { sprite, createShipLights, createDayLights } from './lights.js';
 import { createSound } from './sound.js';
+import { createRecord } from './record.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('sea');
@@ -76,6 +77,23 @@ function newPhase(name) {
   if (name === 'dark') sound?.master(0, 0.5);
 }
 
+// 기록을 넘겨 보는 동안: 시계는 멈추고 바다만 그날의 모습으로 바뀐다
+let held = false, peekDay = -1, peekAge = 0;
+function showSea(fade) {
+  const u = sea.uniforms;
+  u.uRough.value = 0.85 + flow.oil * 1.25; u.uMoon.value = 1 - flow.oil * 0.32; u.uWarm.value = flow.oil;
+  u.uGate.value = flow.gate; u.uStrike.value = flow.strike; u.uLine.value = flow.line; u.uFade.value = fade;
+}
+function peek(dt) {
+  const d = peekDay;
+  follow('ships', SHIPS[d], dt, 0.25); follow('oil', oilLevel(d), dt, 0.35);
+  follow('gate', GATE_DAYS.includes(d) ? 1 : 0, dt, 0.35); follow('strike', CLOSE_DAYS.includes(d) ? 0.7 : 0, dt, 0.35);
+  follow('line', lerp(0.22, 2.4, clamp(SHIPS[d] / 40)), dt, 0.35);
+  const before = peekAge; peekAge += dt;
+  if (before < 0.25 && peekAge >= 0.25 && HARM.has(d)) sea.stain(-5 * halfWidth, -13, d === 8 ? 3.4 : 1.7); // 멈춘 날에만 번진다
+  showSea(1); sea.update(dt); ships.update(dt, d, halfWidth, 1, true);
+}
+
 let descended = false;
 function step(dt) {
   t += dt;
@@ -140,29 +158,48 @@ addEventListener('keydown', e => {
 });
 
 // ── 버튼 ──
-$('start').addEventListener('click', () => {
-  try { sound = createSound(); sound.ctx.resume(); } catch { sound = null; }  // 소리를 못 켜도 화면은 간다
-  document.body.classList.add('playing'); restart(); running = true; canvas.focus();
-  setTimeout(() => $('hint').classList.add('on'), 2200); setTimeout(() => $('hint').classList.remove('on'), 11000);
+function begin(day = -1) {               // day를 주면 그날부터 시작한다
+  if (!sound) { try { sound = createSound(); sound.mute(muted); } catch { sound = null; } }  // 소리를 못 켜도 화면은 간다
+  document.body.classList.add('playing'); restart();
+  if (day > 0) { t = timeOfDay(day); today = day - 1; Object.assign(flow, { ships: SHIPS[day], oil: oilLevel(day) }); }
+  running = true; hold(false); canvas.focus();
+  setTimeout(() => $('hint').classList.add('on'), day > 0 ? 400 : 2200); setTimeout(() => $('hint').classList.remove('on'), day > 0 ? 7000 : 11000);
+}
+function hold(on) { held = on; if (on || document.hidden) sound?.ctx.suspend(); else sound?.ctx.resume(); }
+
+const record = createRecord($('record'), {
+  onOpen: () => hold(true),
+  onPick(day) { peekDay = day; peekAge = 0; },
+  onGo: day => begin(day),
+  onClose() { hold(false); if (!running) { restart(); showCover(); } },
 });
+$('open-record').addEventListener('click', () => record.open(running && phaseAt(t) === 'days' ? Math.floor(dayAt(t)) : 0));
+$('start').addEventListener('click', () => begin());
 let muted = false;
 $('mute').addEventListener('click', () => { muted = !muted; sound?.mute(muted); $('mute').textContent = muted ? '소리 켜기' : '소리 끄기'; });
-$('about').addEventListener('click', () => $('info').showModal());
+$('about').addEventListener('click', () => { hold(true); $('info').showModal(); });
+$('info').addEventListener('close', () => hold(false));
 $('close').addEventListener('click', () => $('info').close());
 $('info').addEventListener('click', e => { if (e.target === $('info')) $('info').close(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) sound?.ctx.suspend(); else sound?.ctx.resume(); });
+document.addEventListener('visibilitychange', () => hold(held));
 
 // ── 그리기 ──
 let before = 0, slow = 0, frames = 0;
 function frame(ms) {
   const real = (ms - before) / 1000, dt = Math.min(0.05, real); before = ms;
-  if (running) step(dt); else { sea.update(dt); }
+  if (held && document.body.classList.contains('recording')) peek(dt);
+  else if (running && !held) step(dt);
+  else sea.update(dt);
   renderer.render(scene, camera);
   // 느린 기기에서는 선명도를 한 단계씩 낮춘다
   if (!document.hidden && real < 0.5) { slow += real; if (++frames === 60) { if (slow / 60 > 1 / 40 && quality > 0.6) { quality = Math.max(0.6, quality * 0.8); resize(); } slow = frames = 0; } }
 }
-resize(); restart(); sea.uniforms.uRough.value = 0.85;
+function showCover() {
+  sea.uniforms.uRough.value = 0.85; sea.uniforms.uMoon.value = 1; sea.uniforms.uWarm.value = 0;
+  sea.uniforms.uGate.value = 0; sea.uniforms.uStrike.value = 0; sea.uniforms.uLine.value = 2; ships.update(0, 0, halfWidth, 0, false);
+}
+resize(); restart(); showCover();
 lanterns.update(0, 0, 0); dayLights.update(0, 0, 1, 0);
 document.body.classList.add('ready');
-if (window.__test) window.__test({ boats, step, push, sea, render: () => renderer.render(scene, camera), begin() { restart(); running = true; document.body.classList.add('playing'); }, quality(q) { quality = q; resize(); }, get t() { return t; }, sunk });
+if (window.__test) window.__test({ boats, peek, flow, step, push, sea, render: () => renderer.render(scene, camera), begin() { restart(); running = true; document.body.classList.add('playing'); }, quality(q) { quality = q; resize(); }, get t() { return t; }, get running() { return running; }, get held() { return held; }, sunk });
 else renderer.setAnimationLoop(frame);
