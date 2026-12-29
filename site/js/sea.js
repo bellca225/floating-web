@@ -83,6 +83,19 @@ vec2 chop(vec2 p, float px) {
   return s;
 }
 
+// 배 둘레의 고요. 눈에서 볼 때 돛과 물그림자가 겹치는 자리의 윤슬을 줄여, 흰 배가 달빛에 묻히지 않게 한다.
+float hush(vec3 v, vec2 lean) {
+  float keep = 1.0;
+  for (int i = 0; i < ${MAX_BOATS}; i++) {
+    if (uBoats[i].w <= 0.0) continue;
+    float away = cameraPosition.z - uBoats[i].y, size = 0.36 * (1.0 + 0.9 * clamp(-uBoats[i].y / 62.0, 0.0, 1.0));
+    vec2 at = vec2(cameraPosition.x + v.x / -v.z * away - uBoats[i].x, uHeight + v.y / -v.z * away) / size;
+    at = (at - vec2(0.0, 0.35)) / vec2(1.35, 1.05) + lean;      // 물결에 따라 가장자리가 흔들린다
+    keep *= 1.0 - exp(-dot(at, at)) * uBoats[i].w * 0.8;
+  }
+  return keep;
+}
+
 // 수평선 위의 빛. x는 좌우 각도, e는 높이.
 vec3 glow(float x, float e) {
   float w = mix(0.085, 0.24 * uSpan, uGate);
@@ -116,15 +129,15 @@ void main() {
     col = mix(vec3(0.021, 0.022, 0.027), vec3(0.075, 0.083, 0.10), fres * exp(-re * 2.0));
     col += vec3(0.05, 0.056, 0.07) * exp(v.y * 26.0);
     vec3 g = glow(rx, re);
-    float lum = max(g.r, max(g.g, g.b));
-    col += g * smoothstep(0.12, 0.62, lum) * (0.52 + 0.48 * fres) * (1.0 - near);
+    float calm = hush(v, s * 0.8), lum = max(g.r, max(g.g, g.b)) * calm;
+    col += g * smoothstep(0.12, 0.62, lum) * (0.52 + 0.48 * fres) * (1.0 - near) * calm;
 
     vec2 t = m + chop(p, px) * (0.75 + 0.25 * uRough);                      // 윤슬: 달을 향해 기운 물비늘만 또렷하게 빛난다
     vec3 f = reflect(v, normalize(vec3(-t.x, 1.0, -t.y)));
     float spread = f.x / max(0.05, -f.z) / mix(0.12, 0.26 * uSpan, uGate);
-    float scale = exp(-spread * spread) * exp(-max(0.0, f.y) * 1.8);
+    float scale = exp(-spread * spread) * exp(-max(0.0, f.y) * 1.8) * calm;
     col += vec3(0.86, 0.91, 1.0) * smoothstep(0.3, 0.72, scale) * uMoon * 0.9 * near * smoothstep(1.5, 5.8, dist);
-    col += vec3(0.80, 0.86, 1.0) * exp(-pow(x / mix(0.06, 0.24 * uSpan, uGate), 2.0)) * exp(v.y * 75.0) * uMoon * 0.9;
+    col += vec3(0.80, 0.86, 1.0) * exp(-pow(x / mix(0.06, 0.24 * uSpan, uGate), 2.0)) * exp(v.y * 75.0) * uMoon * 0.9 * calm;
     col = mix(col, col * vec3(1.0, 0.94, 0.86), uWarm);
     col += vec3(0.5, 0.06, 0.04) * uStrike * exp(v.y * 55.0) * exp(-x * x * 1.5) * 0.55;
 
