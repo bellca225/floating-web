@@ -7,6 +7,8 @@
 
 원작은 TouchDesigner(화면, 손 추적)와 VCV Rack 2(소리)로 만든 설치 작품입니다. 이 저장소는 같은 규칙을 Three.js와 Web Audio로 다시 만든 것입니다.
 
+**원작 파일과 실행 방법: [floating-touchdesigner-vcv](https://github.com/bellca225/floating-touchdesigner-vcv)** (TouchDesigner · VCV Rack 2)
+
 ## 장면
 
 | 전쟁 전. 수평선의 흰 불빛은 지나간 배 | 휴전 발표 뒤 빛의 문이 열려도 배는 가라앉음 |
